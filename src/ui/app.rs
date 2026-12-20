@@ -91,6 +91,12 @@ impl App {
         }
         self.hist.push(&s);
         self.notices = notices_for(&s);
+        if !s.sensors.is_empty() {
+            self.sensors.selected = self.sensors.selected.min(s.sensors.len() - 1);
+        } else {
+            self.sensors.selected = 0;
+            self.sensors.scroll = 0;
+        }
         self.snap = Some(s);
         if !self.visible().contains(&self.focus) {
             self.focus = PanelId::Processes;
@@ -141,22 +147,6 @@ impl App {
             self.interval_ms,
         )));
         self.set_status(format!("refresh every {} ms", self.interval_ms));
-    }
-
-    fn proc_rows(&self) -> (Vec<super::process::Row>, Vec<crate::model::ProcInfo>) {
-        let procs = self
-            .snap
-            .as_ref()
-            .map(|s| s.procs.clone())
-            .unwrap_or_default();
-        let rows = arrange(
-            &procs,
-            &self.procs.filter,
-            self.procs.sort,
-            self.procs.reverse,
-            self.procs.tree,
-        );
-        (rows, procs)
     }
 
     pub fn on_key(&mut self, k: KeyEvent) {
@@ -248,22 +238,32 @@ impl App {
     }
 
     fn on_key_procs(&mut self, k: KeyEvent) {
-        let (rows, procs) = self.proc_rows();
-        self.procs.sync(&rows, &procs);
+        let procs = match &self.snap {
+            Some(s) => s.procs.as_slice(),
+            None => return,
+        };
+        let rows = arrange(
+            procs,
+            &self.procs.filter,
+            self.procs.sort,
+            self.procs.reverse,
+            self.procs.tree,
+        );
+        self.procs.sync(&rows, procs);
         let page = self.procs.page.max(1) as isize;
         match k.code {
-            KeyCode::Up => self.procs.move_by(-1, &rows, &procs),
-            KeyCode::Down | KeyCode::Char('j') => self.procs.move_by(1, &rows, &procs),
-            KeyCode::PageUp => self.procs.move_by(-page, &rows, &procs),
-            KeyCode::PageDown => self.procs.move_by(page, &rows, &procs),
-            KeyCode::Char('g') => self.procs.top(&rows, &procs),
-            KeyCode::Char('G') => self.procs.bottom(&rows, &procs),
+            KeyCode::Up => self.procs.move_by(-1, &rows, procs),
+            KeyCode::Down | KeyCode::Char('j') => self.procs.move_by(1, &rows, procs),
+            KeyCode::PageUp => self.procs.move_by(-page, &rows, procs),
+            KeyCode::PageDown => self.procs.move_by(page, &rows, procs),
+            KeyCode::Char('g') | KeyCode::Home => self.procs.top(&rows, procs),
+            KeyCode::Char('G') | KeyCode::End => self.procs.bottom(&rows, procs),
             KeyCode::Char('/') => self.mode = Mode::Filter,
             KeyCode::Char('s') => self.procs.sort = self.procs.sort.next(),
             KeyCode::Char('S') => self.procs.reverse = !self.procs.reverse,
             KeyCode::Char('t') => self.procs.tree = !self.procs.tree,
             KeyCode::Char(c @ ('k' | 'K')) => {
-                if let Some(p) = self.procs.selected(&rows, &procs) {
+                if let Some(p) = self.procs.selected(&rows, procs) {
                     let sig = if c == 'K' { Sig::Kill } else { Sig::Term };
                     self.mode = Mode::Confirm(p.pid, p.name.clone(), sig);
                 }
@@ -273,20 +273,16 @@ impl App {
     }
 
     fn on_key_sensors(&mut self, k: KeyEvent) {
-        let groups: Vec<_> = self
-            .snap
-            .as_ref()
-            .map(|s| s.sensors.iter().map(|g| g.kind).collect())
-            .unwrap_or_default();
-        if groups.is_empty() {
-            return;
-        }
+        let len = match &self.snap {
+            Some(s) if !s.sensors.is_empty() => s.sensors.len(),
+            _ => return,
+        };
         let sel = &mut self.sensors.selected;
         match k.code {
-            KeyCode::Up => *sel = sel.saturating_sub(1),
-            KeyCode::Down => *sel = (*sel + 1).min(groups.len() - 1),
+            KeyCode::Up | KeyCode::Char('k') => *sel = sel.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => *sel = (*sel + 1).min(len - 1),
             KeyCode::Char(' ') => {
-                let kind = groups[(*sel).min(groups.len() - 1)];
+                let kind = self.snap.as_ref().unwrap().sensors[(*sel).min(len - 1)].kind;
                 if !self.sensors.expanded.remove(&kind) {
                     self.sensors.expanded.insert(kind);
                 }
@@ -304,6 +300,8 @@ fn notices_for(s: &Snapshot) -> Vec<String> {
         } else {
             "power: IOReport energy channels unavailable".into()
         });
+    } else if crate::log::seen("ioreport-cpu-energy") {
+        n.push("power: CPU energy counter is not updating; CPU watts shown as —".into());
     }
     if s.bandwidth.is_none() {
         n.push("memory bandwidth: no supported counters on this machine".into());
@@ -461,6 +459,20 @@ mod tests {
         assert!(a.sensors.expanded.contains(&crate::model::SensorKind::Cpu));
         a.on_key(key(KeyCode::Down));
         assert_eq!(a.sensors.selected, 1);
+        a.on_key(key(KeyCode::Char('k')));
+        assert_eq!(a.sensors.selected, 0);
+        a.on_key(key(KeyCode::Char('j')));
+        assert_eq!(a.sensors.selected, 1);
+    }
+
+    #[test]
+    fn processes_home_and_end_keys() {
+        let mut a = app();
+        a.on_key(key(KeyCode::End));
+        let last = a.snap.as_ref().unwrap().procs.len() - 1;
+        assert_eq!(a.procs.cursor, last);
+        a.on_key(key(KeyCode::Home));
+        assert_eq!(a.procs.cursor, 0);
     }
 
     #[test]

@@ -141,8 +141,20 @@ impl Smc {
     }
 
     fn decode_f32(info: &KeyInfo, b: &[u8; 32]) -> Option<f32> {
-        (info.data_type == fourcc("flt ") && info.data_size == 4)
-            .then(|| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        let dt = info.data_type;
+        if dt == fourcc("flt ") && info.data_size == 4 {
+            Some(f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        } else if dt == fourcc("sp78") && info.data_size == 2 {
+            Some(i16::from_be_bytes([b[0], b[1]]) as f32 / 256.0)
+        } else if dt == fourcc("fpe2") && info.data_size == 2 {
+            Some(u16::from_be_bytes([b[0], b[1]]) as f32 / 4.0)
+        } else if dt == fourcc("ui16") && info.data_size == 2 {
+            Some(u16::from_be_bytes([b[0], b[1]]) as f32)
+        } else if dt == fourcc("ui32") && info.data_size == 4 {
+            Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as f32)
+        } else {
+            None
+        }
     }
 
     fn read_f32_cached(&self, key: u32, info: KeyInfo) -> Option<f32> {
@@ -183,6 +195,7 @@ impl Smc {
                 self.temp_keys.push((name, out.key, info, kind));
             }
         }
+        self.temp_keys.sort_by(|a, b| a.0.cmp(&b.0));
         self.fan_count = self.read("FNum").map(|(_, b)| b[0]).unwrap_or(0);
     }
 
@@ -230,6 +243,57 @@ mod tests {
     #[test]
     fn keydata_layout_is_80_bytes() {
         assert_eq!(std::mem::size_of::<KeyData>(), 80);
+    }
+
+    #[test]
+    fn decode_smc_numeric_types() {
+        let mut b = [0u8; 32];
+        b[..4].copy_from_slice(&42.5f32.to_le_bytes());
+        let flt = KeyInfo {
+            data_size: 4,
+            data_type: fourcc("flt "),
+            ..Default::default()
+        };
+        assert_eq!(Smc::decode_f32(&flt, &b), Some(42.5));
+
+        b[..2].copy_from_slice(&(45i16 * 256 + 128).to_be_bytes());
+        let sp78 = KeyInfo {
+            data_size: 2,
+            data_type: fourcc("sp78"),
+            ..Default::default()
+        };
+        assert_eq!(Smc::decode_f32(&sp78, &b), Some(45.5));
+
+        b[..2].copy_from_slice(&(2000u16 * 4 + 2).to_be_bytes());
+        let fpe2 = KeyInfo {
+            data_size: 2,
+            data_type: fourcc("fpe2"),
+            ..Default::default()
+        };
+        assert_eq!(Smc::decode_f32(&fpe2, &b), Some(2000.5));
+
+        b[..2].copy_from_slice(&1234u16.to_be_bytes());
+        let ui16 = KeyInfo {
+            data_size: 2,
+            data_type: fourcc("ui16"),
+            ..Default::default()
+        };
+        assert_eq!(Smc::decode_f32(&ui16, &b), Some(1234.0));
+
+        b[..4].copy_from_slice(&5678u32.to_be_bytes());
+        let ui32 = KeyInfo {
+            data_size: 4,
+            data_type: fourcc("ui32"),
+            ..Default::default()
+        };
+        assert_eq!(Smc::decode_f32(&ui32, &b), Some(5678.0));
+
+        let unknown = KeyInfo {
+            data_size: 2,
+            data_type: fourcc("ch8*"),
+            ..Default::default()
+        };
+        assert_eq!(Smc::decode_f32(&unknown, &b), None);
     }
 
     #[test]

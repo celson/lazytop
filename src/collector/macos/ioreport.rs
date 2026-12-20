@@ -250,21 +250,19 @@ impl IoReport {
             };
             match group.as_str() {
                 "Energy Model" => {
+                    let Some(kind) = calc::energy_kind(&name) else {
+                        continue;
+                    };
                     let w = calc::watts_from_energy(
                         unsafe { IOReportSimpleGetIntegerValue(ch, 0) },
                         &unit,
                         dt,
                     );
-                    let slot = if name == "GPU Energy" {
-                        &mut out.power.gpu_w
-                    } else if name.ends_with("CPU Energy") {
-                        &mut out.power.cpu_w
-                    } else if name.starts_with("ANE") {
-                        &mut out.power.ane_w
-                    } else if name.starts_with("DRAM") {
-                        &mut out.power.dram_w
-                    } else {
-                        continue;
+                    let slot = match kind {
+                        calc::EnergyKind::Gpu => &mut out.power.gpu_w,
+                        calc::EnergyKind::Cpu => &mut out.power.cpu_w,
+                        calc::EnergyKind::Ane => &mut out.power.ane_w,
+                        calc::EnergyKind::Dram => &mut out.power.dram_w,
                     };
                     if let Some(w) = w {
                         *slot = Some(slot.unwrap_or(0.0) + w);

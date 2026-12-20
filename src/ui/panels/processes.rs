@@ -44,7 +44,7 @@ pub fn render(
         ])
     } else {
         Line::from(vec![
-            Span::styled("⌕ Filter by name", Style::default().fg(t.dim)),
+            Span::styled("⌕ Filter by name/cmd", Style::default().fg(t.dim)),
             Span::styled(
                 format!(
                     "   sort: {}{}  {}",
@@ -102,9 +102,18 @@ pub fn render(
         header_cells.push(Cell::from(Span::styled("USER", Style::default().fg(t.dim))));
     }
     header_cells.push(head(SortKey::Name, "NAME"));
-    let name_w = table_area
-        .width
-        .saturating_sub(if c.zoomed { 41 } else { 29 }) as usize;
+    // PID column fits "4.194.303" (Linux pid_max with thousands separators).
+    const PID_W: u16 = 9;
+    const CPU_W: u16 = 6;
+    const MEM_W: u16 = 8;
+    const USER_W: u16 = 10;
+    const COL_GAP: u16 = 1;
+    let fixed_w = if c.zoomed {
+        PID_W + COL_GAP + CPU_W + COL_GAP + MEM_W + COL_GAP + USER_W + COL_GAP
+    } else {
+        PID_W + COL_GAP + CPU_W + COL_GAP + MEM_W + COL_GAP
+    };
+    let name_w = table_area.width.saturating_sub(fixed_w) as usize;
 
     let body: Vec<TRow> = rows
         .iter()
@@ -141,20 +150,19 @@ pub fn render(
             TRow::new(cells).style(style)
         })
         .collect();
-    // PID column fits "4.194.303" (Linux pid_max with thousands separators).
     let mut widths = vec![
-        Constraint::Length(9),
-        Constraint::Length(6),
-        Constraint::Length(8),
+        Constraint::Length(PID_W),
+        Constraint::Length(CPU_W),
+        Constraint::Length(MEM_W),
     ];
     if c.zoomed {
-        widths.push(Constraint::Length(10));
+        widths.push(Constraint::Length(USER_W));
     }
     widths.push(Constraint::Fill(1));
     f.render_widget(
         Table::new(body, widths)
             .header(TRow::new(header_cells))
-            .column_spacing(1),
+            .column_spacing(COL_GAP),
         table_area,
     );
 
@@ -190,7 +198,7 @@ pub fn render(
                     .unwrap_or_else(|| fmt::dash().into()),
             ),
             kv("Memory", fmt::bytes(p.mem)),
-            kv("Started", format!("{} s since epoch", p.start_time)),
+            kv("Started", fmt::elapsed_since(p.start_time)),
         ];
         f.render_widget(Paragraph::new(lines), detail_area);
     }
