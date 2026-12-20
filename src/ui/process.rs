@@ -37,7 +37,11 @@ pub fn arrange(
 ) -> Vec<Row> {
     let f = filter.to_lowercase();
     let mut idx: Vec<usize> = (0..procs.len())
-        .filter(|i| f.is_empty() || procs[*i].name.to_lowercase().contains(&f))
+        .filter(|i| {
+            f.is_empty()
+                || procs[*i].name.to_lowercase().contains(&f)
+                || procs[*i].cmd.to_lowercase().contains(&f)
+        })
         .collect();
     let order = |a: &usize, b: &usize| {
         let o = cmp(&procs[*a], &procs[*b], sort);
@@ -221,10 +225,18 @@ mod tests {
 
     #[test]
     fn filter_case_insensitive_and_empty() {
-        let ps = sample();
+        let mut ps = sample();
+        ps[4].cmd = "zsh -c llama-server --model q4".into();
         assert_eq!(
             pids(&arrange(&ps, "claude", SortKey::Pid, false, false), &ps),
             vec![10, 11]
+        );
+        assert_eq!(
+            pids(
+                &arrange(&ps, "llama-server", SortKey::Pid, false, false),
+                &ps
+            ),
+            vec![30]
         );
         assert!(arrange(&ps, "nomatch", SortKey::Pid, false, false).is_empty());
     }

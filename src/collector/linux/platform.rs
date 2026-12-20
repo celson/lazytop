@@ -46,12 +46,17 @@ pub fn rapl_watts(
     any.then_some(out)
 }
 
+/// Temperatures and fans change slowly; rescan `/sys/class/hwmon` every N samples (matching macOS).
+const SLOW_EVERY: u64 = 3;
+
 pub struct LinuxPlatform {
     root: PathBuf,
     hybrid: Option<(Vec<usize>, Vec<usize>)>,
     zones: Vec<rapl::Zone>,
     rapl_prev: Vec<Option<(u64, Instant)>>,
     per_core: Vec<f64>,
+    sensors: (Vec<SensorGroup>, Vec<Fan>),
+    ticks: u64,
     #[cfg(target_os = "linux")]
     nvml: Option<super::nvml::NvmlGpu>,
 }
@@ -70,6 +75,8 @@ impl LinuxPlatform {
             zones,
             rapl_prev: Vec::new(),
             per_core: Vec::new(),
+            sensors: (Vec::new(), Vec::new()),
+            ticks: 0,
             #[cfg(target_os = "linux")]
             nvml: super::nvml::NvmlGpu::new(),
             root,
@@ -102,10 +109,13 @@ impl Platform for LinuxPlatform {
 
     fn sample(&mut self) -> PlatformData {
         let now = Instant::now();
-        let (sensors, fans) = hwmon::read(&self.root);
+        if self.ticks.is_multiple_of(SLOW_EVERY) {
+            self.sensors = hwmon::read(&self.root);
+        }
+        self.ticks += 1;
         let mut pd = PlatformData {
-            sensors,
-            fans,
+            sensors: self.sensors.0.clone(),
+            fans: self.sensors.1.clone(),
             disk_totals: diskstats::totals(&self.root),
             ..Default::default()
         };

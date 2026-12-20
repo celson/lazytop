@@ -25,7 +25,7 @@ mise use -g github:celson/lazytop
 ```
 
 If your mise config sets `minimum_release_age`, a fresh release is hidden until it is that old
-(`no versions found ... matching date filter`). Pin the version (`github:celson/lazytop@0.1.0`) or
+(`no versions found ... matching date filter`). Pin the version (`github:celson/lazytop@0.1.1`) or
 exempt lazytop: `mise settings add minimum_release_age_excludes github:celson/lazytop`.
 
 ### From source
@@ -59,9 +59,9 @@ lazytop --log /tmp/lazytop.log   # diagnostics about unavailable sources
 | `+` / `-` | faster / slower refresh |
 | `?` | help |
 | `q`, `Ctrl-C` | quit |
-| Sensors: `↑↓`, `Space` | select / expand group |
-| Processes: `↑↓` `j`, `PgUp/PgDn`, `g/G` | navigate |
-| Processes: `/` | filter |
+| Sensors: `↑↓` `j/k`, `Space` | select / expand group |
+| Processes: `↑↓` `j`, `PgUp/PgDn`, `Home/End`, `g/G` | navigate |
+| Processes: `/` | filter by name or command |
 | Processes: `s` / `S` | sort column / reverse |
 | Processes: `t` | tree |
 | Processes: `k` / `K` | SIGTERM / SIGKILL (confirm) |

@@ -26,6 +26,30 @@ pub enum Bucket {
     Other,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnergyKind {
+    Cpu,
+    Gpu,
+    Ane,
+    Dram,
+}
+
+/// Maps an IOReport `Energy Model` channel name to the power rail lazytop tracks.
+/// Shared by `wanted_channel` (subscription pruning) and `IoReport::parse` so they cannot diverge.
+pub fn energy_kind(name: &str) -> Option<EnergyKind> {
+    if name == "GPU Energy" {
+        Some(EnergyKind::Gpu)
+    } else if name.ends_with("CPU Energy") {
+        Some(EnergyKind::Cpu)
+    } else if name.starts_with("ANE") {
+        Some(EnergyKind::Ane)
+    } else if name.starts_with("DRAM") {
+        Some(EnergyKind::Dram)
+    } else {
+        None
+    }
+}
+
 /// Usage (0..1) and residency-weighted MHz from IOReport state residencies.
 /// Active states map in order onto `freqs_mhz`; extra states reuse the last frequency.
 pub fn residency_usage_mhz(states: &[(String, i64)], freqs_mhz: &[u32]) -> (f64, Option<u32>) {
@@ -130,9 +154,7 @@ pub fn mem_detail(
 /// (sampling ~260 channels costs several ms per tick, these ~30 a fraction of it).
 pub fn wanted_channel(group: &str, subgroup: &str, name: &str) -> bool {
     match group {
-        "Energy Model" => {
-            matches!(name, "GPU Energy" | "CPU Energy" | "DRAM") || name.starts_with("ANE")
-        }
+        "Energy Model" => energy_kind(name).is_some(),
         "CPU Stats" => {
             subgroup == "CPU Core Performance States"
                 && (name.starts_with("ECPU") || name.starts_with("PCPU"))
@@ -324,10 +346,17 @@ mod tests {
     fn subscription_keeps_only_used_channels() {
         assert!(wanted_channel("Energy Model", "", "GPU Energy"));
         assert!(wanted_channel("Energy Model", "", "CPU Energy"));
+        assert!(wanted_channel("Energy Model", "", "ECPU0 CPU Energy"));
         assert!(wanted_channel("Energy Model", "", "ANE"));
         assert!(wanted_channel("Energy Model", "", "DRAM"));
+        assert!(wanted_channel("Energy Model", "", "DRAM0"));
         assert!(!wanted_channel("Energy Model", "", "PCPUDTL4f"));
         assert!(!wanted_channel("Energy Model", "", "ECPU0_SRAM"));
+        assert_eq!(energy_kind("PCPU0 CPU Energy"), Some(EnergyKind::Cpu));
+        assert_eq!(energy_kind("DRAM1"), Some(EnergyKind::Dram));
+        assert_eq!(energy_kind("GPU Energy"), Some(EnergyKind::Gpu));
+        assert_eq!(energy_kind("ANE0"), Some(EnergyKind::Ane));
+        assert_eq!(energy_kind("ECPU0_SRAM"), None);
         assert!(wanted_channel(
             "CPU Stats",
             "CPU Core Performance States",

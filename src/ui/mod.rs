@@ -35,39 +35,57 @@ fn centered(area: Rect, w: u16, h: u16) -> Rect {
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     let area = f.area();
-    let t = app.theme.clone();
-    f.render_widget(
-        Block::default().style(Style::default().bg(t.bg).fg(t.fg)),
-        area,
-    );
     if area.width < layout::MIN_W || area.height < layout::MIN_H {
+        f.render_widget(
+            Block::default().style(Style::default().bg(app.theme.bg).fg(app.theme.fg)),
+            area,
+        );
         f.render_widget(Paragraph::new("terminal too small"), area);
         return;
     }
-    let Some(snap) = app.snap.clone() else {
+    if app.snap.is_none() {
+        f.render_widget(
+            Block::default().style(Style::default().bg(app.theme.bg).fg(app.theme.fg)),
+            area,
+        );
         f.render_widget(
             Paragraph::new("collecting first sample…"),
             centered(area, 30, 1),
         );
         return;
-    };
+    }
     let [header, body, status] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Fill(1),
         Constraint::Length(1),
     ])
     .areas(area);
-    panels::header::render(f, header, &snap, &t, app.paused, app.interval_ms);
 
     let visible = app.visible();
     let zoom = app.zoomed.then_some(app.focus);
-    for (id, r) in layout::compute(body, &visible, zoom, app.focus) {
+    let rects = layout::compute(body, &visible, zoom, app.focus);
+    let focus = app.focus;
+    let zoomed = app.zoomed;
+    let filter_editing = app.mode == Mode::Filter;
+    let details = app.details;
+    let paused = app.paused;
+    let interval_ms = app.interval_ms;
+
+    let t = &app.theme;
+    let snap = app.snap.as_ref().expect("checked above");
+    f.render_widget(
+        Block::default().style(Style::default().bg(t.bg).fg(t.fg)),
+        area,
+    );
+    panels::header::render(f, header, snap, t, paused, interval_ms);
+
+    for (id, r) in rects {
         let ctx = Ctx {
-            snap: &snap,
+            snap,
             hist: &app.hist,
-            theme: &t,
-            focused: id == app.focus,
-            zoomed: app.zoomed,
+            theme: t,
+            focused: id == focus,
+            zoomed,
             idx: id.number(),
         };
         match id {
@@ -77,26 +95,21 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             PanelId::Gpu => panels::gpu::render(f, r, &ctx),
             PanelId::Memory => panels::memory::render(f, r, &ctx),
             PanelId::NetDisk => panels::netdisk::render(f, r, &ctx),
-            PanelId::Sensors => panels::sensors::render(f, r, &ctx, &app.sensors),
-            PanelId::Processes => panels::processes::render(
-                f,
-                r,
-                &ctx,
-                &mut app.procs,
-                app.mode == Mode::Filter,
-                app.details,
-            ),
+            PanelId::Sensors => panels::sensors::render(f, r, &ctx, &mut app.sensors),
+            PanelId::Processes => {
+                panels::processes::render(f, r, &ctx, &mut app.procs, filter_editing, details)
+            }
         }
     }
 
-    let hints = match (&app.mode, app.focus) {
+    let hints = match (&app.mode, focus) {
         (Mode::Filter, _) => "type to filter · Enter keep · Esc clear",
         (Mode::Confirm(..), _) => "y confirm · any other key cancel",
         (_, PanelId::Processes) => {
             "Tab/1-8 focus · z zoom · / filter · s sort · t tree · k/K kill · p pause · ? help · q quit"
         }
         (_, PanelId::Sensors) => {
-            "Tab/1-8 focus · z zoom · ↑↓ select · Space expand · p pause · ? help · q quit"
+            "Tab/1-8 focus · z zoom · ↑↓/jk select · Space expand · p pause · ? help · q quit"
         }
         _ => "Tab/1-8 focus · z zoom · +/- interval · p pause · ? help · q quit",
     };
@@ -113,11 +126,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(Paragraph::new(line), status);
 
     match &app.mode {
-        Mode::Help => panels::help::render(f, centered(area, 70, 28), &t, &app.notices),
+        Mode::Help => panels::help::render(f, centered(area, 70, 28), t, &app.notices),
         Mode::Confirm(pid, name, sig) => {
             let r = centered(area, 50, 5);
             f.render_widget(Clear, r);
-            let block = widgets::panel_block("Confirm", None, true, &t);
+            let block = widgets::panel_block("Confirm", None, true, t);
             let inner = block.inner(r);
             f.render_widget(block, r);
             let sig = if *sig == process::Sig::Kill {

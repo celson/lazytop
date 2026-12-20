@@ -131,18 +131,17 @@ pub fn render(f: &mut Frame, area: Rect, c: &Ctx) {
     let rw = right.width;
     match &s.bandwidth {
         Some(b) => {
-            let gb = |v: f64| format!("{:.0} GB/s", v / 1e9);
             let lines = vec![
                 Line::styled(
                     "BANDWIDTH",
                     Style::default().fg(t.dim).add_modifier(Modifier::BOLD),
                 ),
-                kv("Total", gb(b.total), None, rw, t),
-                kv("CPU", gb(b.cpu), None, rw, t),
-                kv("GPU", gb(b.gpu), None, rw, t),
-                kv("Media", gb(b.media), None, rw, t),
-                kv("ANE", gb(b.ane), None, rw, t),
-                kv("Other", gb(b.other), None, rw, t),
+                kv("Total", fmt::rate(b.total), None, rw, t),
+                kv("CPU", fmt::rate(b.cpu), None, rw, t),
+                kv("GPU", fmt::rate(b.gpu), None, rw, t),
+                kv("Media", fmt::rate(b.media), None, rw, t),
+                kv("ANE", fmt::rate(b.ane), None, rw, t),
+                kv("Other", fmt::rate(b.other), None, rw, t),
             ];
             let [txt, chart] =
                 Layout::vertical([Constraint::Length(7), Constraint::Fill(1)]).areas(right);

@@ -62,9 +62,31 @@ pub fn uptime(d: Duration) -> String {
     let (days, h, m) = (s / 86_400, (s % 86_400) / 3600, (s % 3600) / 60);
     if days > 0 {
         format!("{days}d {h}h")
-    } else {
+    } else if h > 0 {
         format!("{h}h {m}m")
+    } else if m > 0 {
+        format!("{m}m {}s", s % 60)
+    } else {
+        format!("{s}s")
     }
+}
+
+pub fn elapsed(start_epoch_secs: u64, now_epoch_secs: u64) -> String {
+    if start_epoch_secs == 0 || start_epoch_secs > now_epoch_secs {
+        return dash().into();
+    }
+    format!(
+        "{} ago",
+        uptime(Duration::from_secs(now_epoch_secs - start_epoch_secs))
+    )
+}
+
+pub fn elapsed_since(start_epoch_secs: u64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    elapsed(start_epoch_secs, now)
 }
 
 /// 35431 → "35.431" (thousands separator like the screenshot's PID column)
@@ -148,6 +170,11 @@ mod tests {
             "3d 2h"
         );
         assert_eq!(uptime(Duration::from_secs(2 * 3600 + 5 * 60)), "2h 5m");
+        assert_eq!(uptime(Duration::from_secs(125)), "2m 5s");
+        assert_eq!(uptime(Duration::from_secs(42)), "42s");
+        assert_eq!(elapsed(100, 142), "42s ago");
+        assert_eq!(elapsed(0, 1000), "—");
+        assert_eq!(elapsed(200, 100), "—");
         assert_eq!(thousands(35431), "35.431");
     }
 

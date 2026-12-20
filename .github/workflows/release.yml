@@ -42,9 +42,20 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
 
+  verify-linux:
+    name: Verify (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
   build:
     name: Build (${{ matrix.asset }})
-    needs: verify
+    needs: [verify, verify-linux]
     strategy:
       fail-fast: false
       matrix:

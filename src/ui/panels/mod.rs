@@ -26,6 +26,7 @@ pub struct Ctx<'a> {
 #[derive(Debug, Default, Clone)]
 pub struct SensorView {
     pub selected: usize,
+    pub scroll: usize,
     pub expanded: HashSet<SensorKind>,
 }
 

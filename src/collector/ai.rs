@@ -1,15 +1,49 @@
 use crate::model::*;
 
 /// Lower-cased substrings matched against process names.
-pub const RUNTIME_PATTERNS: [&str; 7] = [
+pub const RUNTIME_PATTERNS: [&str; 6] = [
     "ollama",
     "llama-server",
     "llama-cli",
     "mlx_lm",
     "lm studio",
-    "lms",
     "vllm",
 ];
+
+fn matches_token(tok: &str) -> bool {
+    let base = tok.rsplit('/').next().unwrap_or(tok);
+    let head = base.split('.').next().unwrap_or(base);
+    head == "lms" || RUNTIME_PATTERNS.iter().any(|pat| base.contains(pat))
+}
+
+pub fn is_runtime(p: &ProcInfo) -> bool {
+    let name = p.name.to_lowercase();
+    if RUNTIME_PATTERNS.iter().any(|pat| name.contains(pat))
+        || name.split_whitespace().any(|w| w == "lms")
+    {
+        return true;
+    }
+    if p.cmd.is_empty() {
+        return false;
+    }
+    let cmd = p.cmd.to_lowercase();
+    let mut parts = cmd.split_whitespace();
+    if let Some(exe) = parts.next()
+        && matches_token(exe)
+    {
+        return true;
+    }
+    // Detect Python-launched runtimes like `python3 -m vllm.entrypoints...` or `python3 -m mlx_lm.server`.
+    while let Some(arg) = parts.next() {
+        if arg == "-m"
+            && let Some(module) = parts.next()
+            && matches_token(module)
+        {
+            return true;
+        }
+    }
+    false
+}
 
 /// Bytes per parameter for Q4_K_M including overhead.
 const BYTES_PER_PARAM: f64 = 0.6;
@@ -36,10 +70,7 @@ pub fn analyze(s: &Snapshot) -> AiStats {
     let runtimes: Vec<AiRuntime> = s
         .procs
         .iter()
-        .filter(|p| {
-            let n = p.name.to_lowercase();
-            RUNTIME_PATTERNS.iter().any(|pat| n.contains(pat))
-        })
+        .filter(|p| is_runtime(p))
         .map(|p| AiRuntime {
             name: p.name.clone(),
             pid: p.pid,
@@ -121,12 +152,41 @@ mod tests {
                 proc_("Ollama", 50.0),
                 proc_("bash", 1.0),
                 proc_("LM Studio Helper", 2.0),
+                proc_("lms", 0.5),
+                proc_("lmstat", 0.1),
+                ProcInfo {
+                    pid: 2,
+                    name: "python3".into(),
+                    cmd: "python3 -m vllm.entrypoints.openai.api_server".into(),
+                    cpu: 5.0,
+                    mem: GB,
+                    ..Default::default()
+                },
+                ProcInfo {
+                    pid: 3,
+                    name: "python3".into(),
+                    cmd: "/usr/bin/python3 -m mlx_lm.server --model foo".into(),
+                    cpu: 1.0,
+                    mem: GB,
+                    ..Default::default()
+                },
+                ProcInfo {
+                    pid: 4,
+                    name: "cat".into(),
+                    cmd: "cat /tmp/vllm-notes.txt".into(),
+                    cpu: 0.0,
+                    mem: 1024,
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         };
         let a = analyze(&s);
         let names: Vec<_> = a.runtimes.iter().map(|r| r.name.as_str()).collect();
-        assert_eq!(names, vec!["Ollama", "LM Studio Helper"]);
+        assert_eq!(
+            names,
+            vec!["Ollama", "LM Studio Helper", "lms", "python3", "python3"]
+        );
         assert!(a.busy);
     }
 

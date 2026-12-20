@@ -96,7 +96,9 @@ struct VmStatistics64 {
 }
 
 unsafe extern "C" {
+    static mach_task_self_: u32;
     fn mach_host_self() -> u32;
+    fn mach_port_deallocate(task: u32, name: u32) -> i32;
     fn host_statistics64(host: u32, flavor: i32, info: *mut i32, count: *mut u32) -> i32;
 }
 
@@ -105,14 +107,16 @@ const HOST_VM_INFO64: i32 = 4;
 pub fn vm_counts() -> Option<VmCounts> {
     let mut s = VmStatistics64::default();
     let mut count = (std::mem::size_of::<VmStatistics64>() / 4) as u32;
+    let host = unsafe { mach_host_self() };
     let kr = unsafe {
         host_statistics64(
-            mach_host_self(),
+            host,
             HOST_VM_INFO64,
             &mut s as *mut _ as *mut i32,
             &mut count,
         )
     };
+    unsafe { mach_port_deallocate(mach_task_self_, host) };
     (kr == 0).then_some(VmCounts {
         free: s.free_count as u64,
         active: s.active_count as u64,
